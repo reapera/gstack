@@ -140,6 +140,10 @@ gstack/
 │   ├── src/         # CLI + commands (generate, variants, compare, serve, etc.)
 │   ├── test/        # Integration tests
 │   └── dist/        # Compiled binary
+├── comfyui/         # /comfyui skill — local asset gen via an existing ComfyUI instance
+│   ├── src/         # CLI + HTTP client (prompt/history/view) + param-override merge
+│   ├── test/        # Unit + integration tests (mocked ComfyUI HTTP server)
+│   └── dist/        # Compiled binary
 ├── extension/       # Chrome extension (side panel + activity feed + CSS inspector)
 ├── lib/             # Shared libraries (worktree.ts)
 ├── docs/designs/    # Design documents

@@ -1,0 +1,115 @@
+---
+name: comfyui
+version: 0.1.0
+description: |
+  Generate game assets (sprites, textures, images) via a local ComfyUI
+  instance already running on this machine, from a project-supplied
+  workflow JSON. Use when asked to "generate a sprite", "generate a
+  texture", "generate this asset with ComfyUI", or "run the ComfyUI
+  workflow". (gstack)
+allowed-tools:
+  - Bash
+  - Read
+  - Write
+  - Edit
+  - AskUserQuestion
+triggers:
+  - generate a sprite
+  - generate a texture
+  - generate an asset with comfyui
+  - run the comfyui workflow
+  - comfyui generate
+---
+
+{{PREAMBLE}}
+
+# /comfyui — Local Asset Generation via ComfyUI
+
+Drives an existing local ComfyUI instance (the user runs and manages ComfyUI
+itself — this skill never installs, starts, or stops it) through a
+project-supplied workflow JSON, and writes the resulting image to disk.
+Workflow authoring is out of scope: the workflow file is opaque except for
+named-node parameter overrides.
+
+## Step 1 — Locate the comfyui binary
+
+```bash
+_ROOT=$(git rev-parse --show-toplevel 2>/dev/null)
+COMFYUI=""
+[ -n "$_ROOT" ] && [ -x "$_ROOT/.claude/skills/gstack/comfyui/dist/comfyui" ] && COMFYUI="$_ROOT/.claude/skills/gstack/comfyui/dist/comfyui"
+[ -z "$COMFYUI" ] && [ -x "$HOME/.claude/skills/gstack/comfyui/dist/comfyui" ] && COMFYUI="$HOME/.claude/skills/gstack/comfyui/dist/comfyui"
+if [ -x "$COMFYUI" ]; then
+  echo "COMFYUI_BIN_READY: $COMFYUI"
+else
+  echo "COMFYUI_BIN_NOT_AVAILABLE — run: cd ~/.claude/skills/gstack && bun run build"
+fi
+```
+
+If `COMFYUI_BIN_NOT_AVAILABLE`: tell the user the build command above and stop.
+
+## Step 2 — Resolve config from CLAUDE.md
+
+The workflow JSON path, ComfyUI port, and (optionally) the generation
+timeout are project-specific config, captured once and reused on every run
+— never re-asked. Read the project's `CLAUDE.md` for a `## ComfyUI asset
+generation` section listing:
+
+- **Workflow path** — path to the workflow JSON, relative to repo root
+- **Port** — the port ComfyUI listens on (default `8188`)
+- **Timeout** — max seconds to wait for a generation job (default `120`)
+
+**If found:** use these values directly, no need to ask.
+
+**If missing:** AskUserQuestion for the workflow JSON path (a file the user
+exported from ComfyUI's UI) and, if not the default, the port. Then persist
+the answer by appending to CLAUDE.md:
+
+```markdown
+## ComfyUI asset generation
+
+- Workflow: <path>
+- Port: <port>
+- Timeout: <timeout>s
+```
+
+## Step 3 — Generate
+
+```bash
+"$COMFYUI" generate --workflow "<workflow-path>" --out "<output-path>" \
+  --port <port> --timeout <timeout> \
+  --param "<NodeTitle>.<field>=<value>"
+```
+
+- Repeat `--param` for each override. Each one targets exactly one named
+  node's input field (matched by the node's title, as shown in ComfyUI's
+  UI) and leaves the rest of the workflow untouched.
+- Omit `--param` entirely to run the workflow exactly as exported.
+- The command prints `{"outputPath": "...", "promptId": "..."}` to stdout
+  on success.
+
+**Error handling** (the CLI already distinguishes these — surface the
+message directly, don't paraphrase it away):
+
+- `ComfyUI not reachable at <host>:<port> — is it running?` — ComfyUI isn't
+  running or is on a different port than configured. Ask the user to start
+  it, or confirm the port in CLAUDE.md is correct.
+- `ComfyUI generation timed out after <N>ms` — the job exceeded the
+  configured timeout. Offer to raise the timeout in CLAUDE.md if this
+  workflow is just slow (e.g. large batch, big model).
+- `No node titled "<title>" found in workflow` / `has no input field
+  "<field>"` — a `--param` override doesn't match the workflow. Re-check
+  the node title spelling against the workflow JSON's `_meta.title` fields.
+
+## Step 4 — Deliver
+
+Read the output image with the Read tool so the user sees it inline, then
+tell them the file path. If they want changes, adjust the `--param`
+overrides (or the workflow JSON itself, if they're editing it in ComfyUI)
+and re-run Step 3 — no need to redo Steps 1-2.
+
+## Completion status
+
+- DONE — image generated and written to the requested output path, shown
+  to the user.
+- BLOCKED — comfyui binary unavailable, ComfyUI unreachable, or generation
+  timed out; the specific reason and next step surfaced to the user.

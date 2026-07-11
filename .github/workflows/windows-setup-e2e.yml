@@ -68,6 +68,7 @@ jobs:
           test -f browse/dist/browse.exe || test -f browse/dist/browse || (echo "MISSING: browse" && exit 1)
           test -f browse/dist/find-browse.exe || test -f browse/dist/find-browse || (echo "MISSING: find-browse" && exit 1)
           test -f design/dist/design.exe || test -f design/dist/design || (echo "MISSING: design" && exit 1)
+          test -f comfyui/dist/comfyui.exe || test -f comfyui/dist/comfyui || (echo "MISSING: comfyui" && exit 1)
           test -f bin/gstack-global-discover.exe || test -f bin/gstack-global-discover || (echo "MISSING: gstack-global-discover" && exit 1)
           echo "All binaries present"
         shell: bash

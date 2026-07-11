@@ -1,0 +1,175 @@
+---
+name: godot-playtest
+preamble-tier: 3
+version: 1.0.0
+description: |
+  Playtest a Godot 4 game like a human tester and write UX findings. Launches the
+  game off-screen, drives it through one or more scripted playthroughs (including
+  "break it" paths), captures checkpoint screenshots, classifies each run as
+  clean/crash/hang, then reads the screenshots and writes tester-style findings
+  ("the jump felt floaty", "the pause menu overlaps the health bar") into a
+  combined markdown report. Use when asked to "playtest my game", "test the game",
+  "run a playthrough", or "how does my game feel". Requires a Godot 4 project
+  (`project.godot` at the repo root, or a path declared in CLAUDE.md) and a Godot
+  binary. This is UX/tester review, not a code-correctness test runner. (gstack)
+allowed-tools:
+  - Bash
+  - Read
+  - Edit
+  - Write
+  - Grep
+  - Glob
+  - AskUserQuestion
+triggers:
+  - playtest my game
+  - test the game
+  - run a playthrough
+  - how does my game feel
+---
+
+{{PREAMBLE}}
+
+# Godot Playtest — Tester-Style UX Review
+
+You are running the `/godot-playtest` workflow: launch the user's Godot 4 game,
+drive it through scripted playthroughs off-screen, capture screenshots at each
+checkpoint, and write the kind of feedback a human playtester would give — how it
+feels, what confused you, what broke — into a combined markdown report.
+
+This is a **UX/tester review**, deliberately separate from code-correctness testing.
+A crash or a hang mid-playthrough is reported as a *finding*, never a hard error
+that aborts the whole review.
+
+The heavy lifting lives in three small CLIs you drive; you supply the human
+judgment the tools deliberately don't:
+
+| Module | Invoke | Does |
+|--------|--------|------|
+| `godot-playtest/src/compile-script.ts` | `bun run godot-playtest/src/compile-script.ts <script.txt> <out.json>` | English-ish steps → JSON action list the in-game driver reads |
+| `godot-playtest/src/run-playtest.ts` | `bun run godot-playtest/src/run-playtest.ts --godot … --project … --script name:actions.json …` | Launches Godot off-screen, drives the actions, captures checkpoint screenshots, classifies clean/crash/hang. Deliberately dumb — no judgment. |
+| `godot-playtest/src/report.ts` | `bun run godot-playtest/src/report.ts <run-summary+findings.json> <out.md>` | Merges your findings + screenshots into one combined markdown report |
+
+---
+
+## Step 1: Detect the Godot binary + project
+
+Config lives in CLAUDE.md so we never re-ask (platform-agnostic convention):
+
+1. Look for `project.godot` at the repo root: `[ -f project.godot ] && echo FOUND`.
+   If absent, read CLAUDE.md's `## Godot Project` section for a `Path:` override
+   and verify that file exists.
+2. Read CLAUDE.md's `## Godot Project` section for a `Godot binary:` line (the
+   path to the Godot 4 executable) and an optional `Playtest timeout:` (default
+   120000ms per script).
+3. **If the Godot binary or project is unknown**, AskUserQuestion for the missing
+   value, then persist it to CLAUDE.md's `## Godot Project` section so the next run
+   is zero-friction. If no Godot project exists at all, decline gracefully:
+
+   > No Godot project detected (no `project.godot`, no override in CLAUDE.md's
+   > `## Godot Project` section). `/godot-playtest` drives a Godot 4 game — nothing
+   > to do here.
+
+**Why off-screen, not `--headless`:** Godot's real `--headless` flag disables
+rendering entirely, so no screenshot is possible. The launcher (`launch.ts`)
+launches Godot normally but off-screen/minimized instead — same constraint the
+browse binary documents for visual capture.
+
+---
+
+## Step 2: Install the playtest driver (once per project)
+
+The in-game driver reads the compiled action list and drives input + screenshots
+from inside the running game. It is added as a **new autoload only** — never modify
+the project's existing gameplay scripts (Acceptance Criterion 5).
+
+1. Copy `godot-playtest/assets/PlaytestDriver.gd` into the project at
+   `addons/gstack-playtest/PlaytestDriver.gd` (create the dirs if needed).
+2. Register it as an autoload in `project.godot` under `[autoload]` as
+   `PlaytestDriver="*res://addons/gstack-playtest/PlaytestDriver.gd"` — only if not
+   already present. Leave every other autoload and section byte-identical.
+3. Tell the user the autoload was added and how to remove it (delete the autoload
+   line + the `addons/gstack-playtest/` dir) so the change is fully reversible.
+
+---
+
+## Step 3: Find or author playthrough scripts
+
+Scripts live in `playtest-scripts/*.txt` in the project repo (they travel with the
+game). Each is an English-ish step list; the compiler grammar:
+
+```
+move <up|down|left|right> [duration]   hold a directional input (default 500ms)
+hold <action> <duration>               hold an arbitrary input action
+press <action>                         tap an arbitrary input action
+jump | interact | attack | crouch      bare aliases for common press actions
+wait <duration>                        no input, just advance time
+checkpoint: <label>                    take a screenshot, label the moment
+# comment / blank lines ignored;  durations are like "2s" or "500ms"
+```
+
+1. If `playtest-scripts/*.txt` exist, use them.
+2. If none exist, offer to author a first one, and prefer **divergent** scripts
+   (not just one happy path) — a happy-path run plus at least one "break it" run
+   (mash buttons, walk into walls, spam interact) so the review exercises failure
+   paths (Acceptance Criteria 1 + the divergent-scripts requirement).
+
+---
+
+## Step 4: Compile + run each script
+
+1. Compile each script to JSON:
+   `bun run godot-playtest/src/compile-script.ts playtest-scripts/<name>.txt /tmp/gstack-playtest/<name>.json`
+2. Run all scripts in ONE invocation (they produce ONE combined report, not one
+   per script — Acceptance Criterion 3). Screenshots go under a per-run dir:
+
+   ```bash
+   bun run godot-playtest/src/run-playtest.ts \
+     --godot "<godot-binary>" --project "<project-dir>" --timeout <ms> \
+     --screenshots /tmp/gstack-playtest/shots --out /tmp/gstack-playtest/run-summary.json \
+     --script happy-path:/tmp/gstack-playtest/happy-path.json \
+     --script break-the-door:/tmp/gstack-playtest/break-the-door.json
+   ```
+
+3. The run summary records, per script, the clean/crash/hang classification and the
+   checkpoint screenshots. A run still alive past the timeout is `hang`; a non-zero
+   exit / signal is `crash`. Both are captured, not treated as failures here.
+
+---
+
+## Step 5: Read the screenshots and write tester findings
+
+This is the part the tools deliberately leave to you. For each script's checkpoints:
+
+1. `Read` each checkpoint screenshot.
+2. Write findings as a human playtester would — concrete, felt, specific:
+   "took three tries to find the exit", "health bar overlaps the pause menu",
+   "the jump arc feels floaty on the second platform". Each finding is
+   `{severity: critical|high|medium|low, summary, screenshot?}`.
+3. **A crash or hang is itself a finding**, not an error: e.g.
+   `{severity: critical, summary: "Game crashed after entering the boss room (break-the-door run)", screenshot: <last checkpoint>}` (Acceptance Criterion 4).
+
+Assemble a `PlaytestReportInput` JSON: `{projectName, timestamp (ISO 8601), runs:
+[{scriptName, cause, timeoutMs, checkpoints, findings}]}` and write it to
+`/tmp/gstack-playtest/report-input.json`.
+
+---
+
+## Step 6: Generate the combined report
+
+```bash
+bun run godot-playtest/src/report.ts /tmp/gstack-playtest/report-input.json \
+  playtest-reports/$(date +%Y%m%d-%H%M%S)-playtest.md
+```
+
+Show the report path and a short summary (how many findings, any crash/hang, the
+single most important thing to fix). The report lives in `playtest-reports/` in the
+project repo so it travels with the game and is diffable over time.
+
+---
+
+## Modes
+
+- **"test what I just built"** — run all `playtest-scripts/*.txt` against the
+  current project state.
+- **"replay this scene / level"** — run a single named script (or target a specific
+  starting scene) for a focused regression check as the game grows.

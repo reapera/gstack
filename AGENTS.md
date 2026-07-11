@@ -107,6 +107,7 @@ End-to-end walkthrough: [docs/howto-ios-testing-with-gstack.md](docs/howto-ios-t
 | `/make-pdf` | Turn any markdown file into a publication-quality PDF. |
 | `/diagram` | English in, diagram out: mermaid source + editable .excalidraw + SVG/PNG, offline. |
 | `/comfyui` | Generate game assets from a project-supplied ComfyUI workflow, driven by a local ComfyUI instance. |
+| `/godot-playtest` | Playtest a Godot 4 game like a human tester: scripted playthroughs, checkpoint screenshots, crash/hang detection, tester-style findings report. |
 
 ## Build commands
 

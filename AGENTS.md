@@ -105,6 +105,7 @@ End-to-end walkthrough: [docs/howto-ios-testing-with-gstack.md](docs/howto-ios-t
 | `/unfreeze` | Remove directory edit restrictions. |
 | `/make-pdf` | Turn any markdown file into a publication-quality PDF. |
 | `/diagram` | English in, diagram out: mermaid source + editable .excalidraw + SVG/PNG, offline. |
+| `/godot-playtest` | Playtest a Godot 4 game like a human tester: scripted playthroughs, checkpoint screenshots, crash/hang detection, tester-style findings report. |
 
 ## Build commands
 

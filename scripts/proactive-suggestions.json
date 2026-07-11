@@ -98,6 +98,11 @@
       "routing": "Blocks Edit and\nWrite outside the allowed path. Use when debugging to prevent accidentally\n\"fixing\" unrelated code, or when you want to scope changes to one module.\nUse when asked to \"freeze\", \"restrict edits\", \"only edit this folder\",\nor \"lock down edits\".",
       "voice_line": null
     },
+    "godot-review": {
+      "lead": "Godot-aware code review for GDScript changes.",
+      "routing": "Analyzes the diff against the base\nbranch for signal-connection leaks, `_process`/`_physics_process` misuse, node\nlifecycle bugs, fragile node paths, and other Godot 4 engine pitfalls that a\ngeneric code review has zero awareness of. Use when asked to \"godot review\",\n\"review my gdscript\", \"check my godot code\", or \"review this pr for godot\nissues\". Requires a Godot project (`project.godot` at the repo root, or a path\ndeclared in CLAUDE.md). Proactively suggest instead of /review when the diff\ntouches `.gd` files in a Godot project. For non-Godot diffs, use /review instead.",
+      "voice_line": null
+    },
     "gstack": {
       "lead": "Router for the gstack skill suite.",
       "routing": "Sends any gstack request to the right skill\n(planning, review, QA, shipping, debugging, docs, security, design). For browser/QA\nand dogfooding it points you at /browse. Use when you invoke gstack without a specific\nskill, or ask \"which gstack skill fits this?\".",

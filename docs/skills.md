@@ -11,6 +11,7 @@ Detailed guides for every gstack skill — philosophy, workflow, and examples.
 | [`/plan-design-review`](#plan-design-review) | **Senior Designer** | Interactive plan-mode design review. Rates each dimension 0-10, explains what a 10 looks like, fixes the plan. Works in plan mode. |
 | [`/design-consultation`](#design-consultation) | **Design Partner** | Build a complete design system from scratch. Knows the landscape, proposes creative risks, generates realistic product mockups. Design at the heart of all other phases. |
 | [`/review`](#review) | **Staff Engineer** | Find the bugs that pass CI but blow up in production. Auto-fixes the obvious ones. Flags completeness gaps. |
+| [`/godot-review`](#godot-review) | **Godot Engineer** | GDScript-specific review: signal leaks, `_process`/`_physics_process` misuse, node lifecycle bugs, fragile node paths. Requires a Godot project. |
 | [`/investigate`](#investigate) | **Debugger** | Systematic root-cause debugging. Iron Law: no fixes without investigation. Traces data flow, tests hypotheses, stops after 3 failed fixes. |
 | [`/design-review`](#design-review) | **Designer Who Codes** | Live-site visual audit + fix loop. 80-item audit, then fixes what it finds. Atomic commits, before/after screenshots. |
 | [`/design-shotgun`](#design-shotgun) | **Design Explorer** | Generate multiple AI design variants, open a comparison board in your browser, and iterate until you approve a direction. Taste memory biases toward your preferences. |
@@ -584,6 +585,39 @@ That is the point of `/review`.
 
 I do not want flattery here.
 I want the model imagining the production incident before it happens.
+
+---
+
+## `/godot-review`
+
+`/review` knows nothing about Godot. It's a general-purpose reviewer trained on
+web-app patterns (SQL safety, race conditions, LLM trust boundaries) — none of
+which are the bugs that actually bite you in a GDScript codebase.
+
+`/godot-review` is the engine-aware companion. Same diff-based model as
+`/review` — it fetches the base branch, diffs against the merge base, and
+filters to `.gd` files — but the checklist is GDScript-specific:
+
+* **Signal connection leaks** — `connect()` calls with no matching
+  `disconnect()` in `_exit_tree()`. On scene reload this either leaks the
+  callable or throws a duplicate-connection error.
+* **`_process` vs `_physics_process` misuse** — movement/physics logic
+  computed once per rendered frame instead of on the fixed physics tick,
+  producing frame-rate-dependent bugs.
+* **Leaked node instances** — `.instantiate()`'d nodes that are never
+  `queue_free()`'d.
+* **Fragile node paths** — `@onready`/`get_node()` calls hardcoding a string
+  path instead of `%UniqueName` or an exported `NodePath`, which breaks
+  silently the moment someone renames or moves a node.
+* **Autoload overuse, missing static type hints, circular `class_name`
+  references** — the informational pass.
+
+It only runs inside a Godot project (`project.godot` at the repo root, or a
+path declared in CLAUDE.md's `## Godot Project` section) and only reviews
+`.gd` files. A diff with no GDScript changes reports cleanly instead of
+erroring. Run it alongside `/review`, not instead of it — `/godot-review`
+doesn't check SQL safety or shell injection, and `/review` doesn't know what
+`_physics_process` is.
 
 ---
 

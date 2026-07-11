@@ -105,6 +105,7 @@ End-to-end walkthrough: [docs/howto-ios-testing-with-gstack.md](docs/howto-ios-t
 | `/unfreeze` | Remove directory edit restrictions. |
 | `/make-pdf` | Turn any markdown file into a publication-quality PDF. |
 | `/diagram` | English in, diagram out: mermaid source + editable .excalidraw + SVG/PNG, offline. |
+| `/godot-story` | Keep a game's story/world consistent: YAML canon in-repo, flags contradictions, generates consistent narrative content. |
 
 ## Build commands
 

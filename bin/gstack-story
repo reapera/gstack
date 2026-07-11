@@ -1,0 +1,140 @@
+#!/usr/bin/env bun
+/**
+ * gstack-story — CLI shim over lib/story-world-state.ts + lib/story-contradiction-check.ts
+ * for the /godot-story skill.
+ *
+ * Subcommands:
+ *   gstack-story init [dir]
+ *     Create <dir>/characters.yaml, <dir>/world-facts.yaml, <dir>/plot-timeline.yaml
+ *     if missing (default dir: "story"). Idempotent — never overwrites an existing file.
+ *
+ *   gstack-story append --file PATH --kind characters|world-facts|plot-timeline --json JSON
+ *     Parse + validate JSON as an entry for KIND, append it to the file at PATH
+ *     (created if missing), and write the result back. Exits 1 with a clear
+ *     message on invalid JSON, a schema violation, a duplicate id, or malformed
+ *     existing YAML.
+ *
+ *   gstack-story precheck --characters PATH --draft-file PATH
+ *     Deterministic pre-filter (see lib/story-contradiction-check.ts). Prints
+ *     {conflicts, injectionAttempt} as JSON. This is a pre-filter, not the
+ *     full consistency check — the skill still does an LLM semantic read.
+ *
+ * All subcommands operate on files in the TARGET project repo (the game being
+ * worked on), not gstack's own state.
+ */
+import * as fs from "fs";
+import * as path from "path";
+import {
+  parseEntries,
+  appendEntry,
+  type StoryFileKind,
+  type StoryEntry,
+} from "../lib/story-world-state";
+import { findCandidateConflicts, detectInjectionAttempt } from "../lib/story-contradiction-check";
+
+function flagValue(args: string[], name: string): string | undefined {
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : undefined;
+}
+
+const FILE_HEADERS: Record<StoryFileKind, string> = {
+  characters: "# characters.yaml — managed by /godot-story. Character facts (id, name, traits, established_facts).\n",
+  "world-facts": "# world-facts.yaml — managed by /godot-story. World/lore facts (id, fact, established_in).\n",
+  "plot-timeline": "# plot-timeline.yaml — managed by /godot-story. Plot beats/events (id, order, summary, characters, facts_established).\n",
+};
+
+function cmdInit(dir: string): void {
+  fs.mkdirSync(dir, { recursive: true });
+  const files: Record<StoryFileKind, string> = {
+    characters: path.join(dir, "characters.yaml"),
+    "world-facts": path.join(dir, "world-facts.yaml"),
+    "plot-timeline": path.join(dir, "plot-timeline.yaml"),
+  };
+  const created: string[] = [];
+  const skipped: string[] = [];
+  for (const [kind, filePath] of Object.entries(files) as [StoryFileKind, string][]) {
+    if (fs.existsSync(filePath)) {
+      skipped.push(filePath);
+      continue;
+    }
+    fs.writeFileSync(filePath, FILE_HEADERS[kind], "utf8");
+    created.push(filePath);
+  }
+  console.log(JSON.stringify({ created, skipped }));
+}
+
+function cmdAppend(args: string[]): void {
+  const filePath = flagValue(args, "--file");
+  const kind = flagValue(args, "--kind") as StoryFileKind | undefined;
+  const json = flagValue(args, "--json");
+
+  if (!filePath || !kind || !json) {
+    process.stderr.write("gstack-story append: requires --file PATH --kind KIND --json JSON\n");
+    process.exit(1);
+  }
+  if (!["characters", "world-facts", "plot-timeline"].includes(kind)) {
+    process.stderr.write(`gstack-story append: invalid --kind "${kind}"\n`);
+    process.exit(1);
+  }
+
+  let entry: StoryEntry;
+  try {
+    entry = JSON.parse(json);
+  } catch (err) {
+    process.stderr.write(`gstack-story append: --json is not valid JSON: ${(err as Error).message}\n`);
+    process.exit(1);
+  }
+
+  const existing = fs.existsSync(filePath) ? fs.readFileSync(filePath, "utf8") : "";
+  try {
+    const result = appendEntry(existing, entry, kind);
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, result, "utf8");
+    console.log(JSON.stringify({ file: filePath, id: (entry as { id: string }).id, appended: true }));
+  } catch (err) {
+    process.stderr.write(`gstack-story append: ${(err as Error).message}\n`);
+    process.exit(1);
+  }
+}
+
+function cmdPrecheck(args: string[]): void {
+  const charactersPath = flagValue(args, "--characters");
+  const draftFilePath = flagValue(args, "--draft-file");
+
+  if (!draftFilePath) {
+    process.stderr.write("gstack-story precheck: requires --draft-file PATH (--characters PATH optional)\n");
+    process.exit(1);
+  }
+
+  const draftText = fs.readFileSync(draftFilePath, "utf8");
+  const charactersText =
+    charactersPath && fs.existsSync(charactersPath) ? fs.readFileSync(charactersPath, "utf8") : "";
+
+  let characters: ReturnType<typeof parseEntries>;
+  try {
+    characters = parseEntries(charactersText, "characters");
+  } catch (err) {
+    process.stderr.write(`gstack-story precheck: ${(err as Error).message}\n`);
+    process.exit(1);
+  }
+
+  const conflicts = findCandidateConflicts(characters as any, draftText);
+  const injectionAttempt = detectInjectionAttempt(draftText);
+  console.log(JSON.stringify({ conflicts, injectionAttempt }, null, 2));
+}
+
+function main(): void {
+  const [sub, ...rest] = process.argv.slice(2);
+  if (sub === "init") {
+    cmdInit(rest[0] || "story");
+  } else if (sub === "append") {
+    cmdAppend(rest);
+  } else if (sub === "precheck") {
+    cmdPrecheck(rest);
+  } else {
+    process.stderr.write("Usage: gstack-story <init [dir]|append --file ... --kind ... --json ...|precheck --characters ... --draft-file ...>\n");
+    process.exit(1);
+  }
+}
+
+main();

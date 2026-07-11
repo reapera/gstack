@@ -1,0 +1,173 @@
+---
+name: godot-review
+preamble-tier: 3
+version: 1.0.0
+description: |
+  Godot-aware code review for GDScript changes. Analyzes the diff against the base
+  branch for signal-connection leaks, `_process`/`_physics_process` misuse, node
+  lifecycle bugs, fragile node paths, and other Godot 4 engine pitfalls that a
+  generic code review has zero awareness of. Use when asked to "godot review",
+  "review my gdscript", "check my godot code", or "review this pr for godot
+  issues". Requires a Godot project (`project.godot` at the repo root, or a path
+  declared in CLAUDE.md). Proactively suggest instead of /review when the diff
+  touches `.gd` files in a Godot project. For non-Godot diffs, use /review instead. (gstack)
+allowed-tools:
+  - Bash
+  - Read
+  - Edit
+  - Write
+  - Grep
+  - Glob
+  - AskUserQuestion
+triggers:
+  - godot review
+  - review my gdscript
+  - check my godot code
+  - review this pr for godot issues
+---
+
+{{PREAMBLE}}
+
+{{BASE_BRANCH_DETECT}}
+
+# Godot-Aware Code Review
+
+You are running the `/godot-review` workflow: a GDScript-specific review pass over
+the current branch's diff, catching Godot 4 engine pitfalls that a generic code
+review has zero awareness of. This is a companion to `/review`, not a replacement —
+run `/review` too for the non-engine-specific structural issues.
+
+---
+
+## Step 1: Check branch
+
+1. Run `git branch --show-current` to get the current branch.
+2. If on the base branch, output: **"Nothing to review — you're on the base branch or have no changes against it."** and stop.
+3. Run `git fetch origin <base> --quiet && DIFF_BASE=$(git merge-base origin/<base> HEAD) && git diff "$DIFF_BASE" --stat` to check if there's a diff. If no diff, output the same message and stop.
+
+---
+
+## Step 2: Detect the Godot project
+
+1. Check for `project.godot` at the repo root: `[ -f project.godot ] && echo FOUND`.
+2. If not found, read CLAUDE.md for a `## Godot Project` section declaring an
+   alternate path (e.g. `Path: game/project.godot`). Verify that file exists at
+   the declared path.
+3. **If neither is found, decline gracefully and stop:**
+
+   > No Godot project detected here (no `project.godot` at the repo root, no
+   > override in CLAUDE.md's `## Godot Project` section). `/godot-review` is for
+   > Godot/GDScript projects — nothing to do here. Use `/review` for a general
+   > code review.
+
+   Do not treat this as an error — it's a clean early exit.
+
+### Step 2b: Persist a non-root path (first discovery only)
+
+If `project.godot` was found somewhere other than the repo root, and CLAUDE.md
+does not yet have a `## Godot Project` section, ask via AskUserQuestion:
+
+"Found `project.godot` at `<path>`, not the repo root. Remember this path for
+future `/godot-review` runs?
+A) Yes — persist to CLAUDE.md
+B) No — just use it for this run"
+
+If A, append to CLAUDE.md:
+```
+## Godot Project
+Path: <path>
+```
+
+---
+
+## Step 3: Get the diff, filtered to GDScript
+
+Fetch the latest base branch and diff against the merge base, restricted to `.gd` files:
+
+```bash
+git fetch origin <base> --quiet
+DIFF_BASE=$(git merge-base origin/<base> HEAD)
+git diff "$DIFF_BASE" -- '*.gd'
+```
+
+**If this filtered diff is empty** (the branch changed files, but none of them
+are `.gd` scripts): output **"Godot Review: nothing GDScript-specific to review
+— no `.gd` files changed in this diff."** and stop. This is a clean exit, not an
+error — the branch may have legitimate non-script changes (scenes, assets,
+docs).
+
+---
+
+## Step 4: Read the checklist
+
+Read `.claude/skills/godot-review/checklist.md`.
+
+**If the file cannot be read, STOP and report the error.** Do not proceed without the checklist.
+
+---
+
+## Step 5: Critical pass
+
+Apply the CRITICAL categories from the checklist against the filtered `.gd`
+diff: Signal Connection Leaks, Process vs Physics Process, Node Lifecycle /
+Leaked Instances.
+
+Then apply the INFORMATIONAL categories: Fragile Node Paths, Autoload /
+Singleton Overuse, Missing Static Type Hints, Circular `class_name` References.
+
+**Some checks require reading outside the diff.** A `disconnect()` call, or a
+script's `_exit_tree()` override entirely, may live outside the hunk that
+connected the signal. Use Grep to find the rest of the script (or the node's
+lifecycle methods) before concluding a signal is unmanaged — don't flag a leak
+that's actually handled a few lines below the diff context. Same applies to
+`class_name` cycles: Grep for the other script's `class_name` declaration to
+confirm the cycle actually exists before flagging it.
+
+Follow the output format specified in the checklist. Respect the suppressions
+— do NOT flag items listed in the "DO NOT flag" section.
+
+---
+
+## Step 6: Fix-First Review
+
+**Every finding gets action — not just critical ones.**
+
+### Step 6a: Classify each finding
+
+For each finding, classify as AUTO-FIX or ASK per the Fix-First Heuristic in
+checklist.md. Critical findings (signal leaks, physics/process misuse, node
+lifecycle bugs) lean toward ASK — fixing them can change runtime behavior.
+Informational findings (hardcoded paths, missing type hints) lean toward
+AUTO-FIX — they're mechanical.
+
+### Step 6b: Auto-fix all AUTO-FIX items
+
+Apply each fix directly. For each one, output a one-line summary:
+`[AUTO-FIXED] [file:line] Problem → what you did`
+
+### Step 6c: Batch-ask about ASK items
+
+If there are ASK items remaining, present them in ONE AskUserQuestion:
+
+- List each item with a number, the severity label, the problem, and a recommended fix
+- For each item, provide options: A) Fix as recommended, B) Skip
+- Include an overall RECOMMENDATION
+
+If 3 or fewer ASK items, you may use individual AskUserQuestion calls instead of batching.
+
+### Step 6d: Apply user-approved fixes
+
+Apply fixes for items where the user chose "Fix." Output what was fixed.
+
+If no ASK items exist (everything was AUTO-FIX), skip the question entirely.
+
+---
+
+## Important Rules
+
+- **Read the FULL filtered diff before commenting.** Do not flag issues already addressed in the diff.
+- **Fix-first, not read-only.** AUTO-FIX items are applied directly. ASK items are only applied after user approval. Never commit, push, or create PRs — that's /ship's job.
+- **Be terse.** One line problem, one line fix. No preamble.
+- **Only flag real problems.** Skip anything that's fine.
+- **Cite the checklist category** for every finding (e.g., "Signal Connection Leak", "Process vs Physics Process") — not generic code-review prose.
+- **This skill only reviews `.gd` files.** `.tscn` scene structure, node trees, and non-GDScript project files are out of scope — that's a future `--full` mode, not this one.
